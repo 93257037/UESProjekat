@@ -1,0 +1,83 @@
+<div *ngIf="centarDetails">
+    <h2>Edit Centar: {{ centarDetails.ime }}</h2>
+    <form [formGroup]="editForm" (ngSubmit)="onSubmitEdit()">
+      <div>
+        <label for="ime">Name:</label>
+        <input id="ime" type="text" formControlName="ime">
+      </div>
+  
+      <div>
+        <label for="ophis">Description:</label>
+        <textarea id="ophis" formControlName="ophis"></textarea>
+      </div>
+  
+      <div>
+        <label for="adresa">Address:</label>
+        <input id="adresa" type="text" formControlName="adresa">
+      </div>
+  
+      <div>
+        <label for="grad">City:</label>
+        <input id="grad" type="text" formControlName="grad">
+      </div>
+  
+      <div>
+        <label for="obrisi">Keep:</label>
+        <input id="obrisi" type="checkbox" formControlName="obrisi">
+      </div>
+  
+      <button type="submit" [disabled]="editForm.invalid">Submit</button>
+    </form>
+  
+    <!-- Success or error messages -->
+    <div *ngIf="successMessage" class="alert alert-success">
+      {{ successMessage }}
+    </div>
+    <div *ngIf="errorMessage" class="alert alert-danger">
+      {{ errorMessage }}
+    </div>
+  
+    <!-- Work Hours Form for RadnoVremeDTO -->
+    <h3>Add Work Hours</h3>
+    <form [formGroup]="workHoursForm" (ngSubmit)="onSubmitWorkHours()">
+      <div>
+        <label for="danNedelje">Day of the Week:</label>
+        <select id="danNedelje" formControlName="danNedelje">
+          <option *ngFor="let day of daysOfWeek" [value]="day">{{ day }}</option>
+        </select>
+      </div>
+  
+      <div>
+        <label for="vremeOtvaranja">Opening Time:</label>
+        <input id="vremeOtvaranja" type="time" formControlName="vremeOtvaranja" required>
+      </div>
+  
+      <div>
+        <label for="vremeZatvaranja">Closing Time:</label>
+        <input id="vremeZatvaranja" type="time" formControlName="vremeZatvaranja" required>
+      </div>
+  
+      <button type="submit" [disabled]="workHoursForm.invalid">Add Work Hours</button>
+    </form>
+  </div>
+  <div *ngIf="centarDetails">
+    <h2>Edit Centar: {{ centarDetails.ime }}</h2>
+    <!-- Edit form code -->
+  
+    <!-- New Section for Disciplina Input -->
+    <h3>Update Disciplines</h3>
+    <form [formGroup]="disciplinaForm" (ngSubmit)="onSubmitDisciplina()">
+      <div>
+        <label for="disciplina">Disciplines (comma-separated):</label>
+        <input id="disciplina" type="text" formControlName="disciplina">
+      </div>
+      <button type="submit" [disabled]="disciplinaForm.invalid">Submit Disciplines</button>
+    </form>
+  
+    <!-- Success or error messages -->
+    <div *ngIf="successMessage" class="alert alert-success">
+      {{ successMessage }}
+    </div>
+    <div *ngIf="errorMessage" class="alert alert-danger">
+      {{ errorMessage }}
+    </div>
