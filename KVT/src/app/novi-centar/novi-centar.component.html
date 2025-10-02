@@ -44,8 +44,12 @@
   
       <!-- Discipline field -->
       <div class="form-group">
-        <label for="discipline">Disciplines (comma-separated):</label>
-        <input type="text" id="discipline" formControlName="discipline" class="form-control" />
+        <label for="discipline">Disciplines:</label>
+        <input type="text" id="discipline" formControlName="discipline" class="form-control" 
+               placeholder="Enter disciplines separated by commas (e.g., Football, Basketball, Tennis)" />
+        <small class="form-text text-muted">
+          Enter discipline names separated by commas. New disciplines will be created automatically if they don't exist.
+        </small>
         <div *ngIf="submitted && discipline?.invalid" class="text-danger">
           At least one discipline is required
         </div>

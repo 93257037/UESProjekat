@@ -415,7 +415,23 @@ public class CentarKontroler {
                 if (korisnik.getRole() == enumRole.ADMIN) {
                     centarRepozitorijum.insert(centarDTO.ime, centarDTO.ophis, LocalDateTime.now(), centarDTO.adresa, centarDTO.grad);
                     int sui = centarRepozitorijum.getLastInsertedId();
+                    
                     List<Disciplina> pretragaDisciplina = disciplinaRepozitorijum.nadjiDiscipline(centarDTO.discipline);
+                    List<String> existingDisciplineNames = pretragaDisciplina.stream()
+                            .map(Disciplina::getIme)
+                            .collect(Collectors.toList());
+                    
+                    for (String disciplineName : centarDTO.discipline) {
+                        if (!existingDisciplineNames.contains(disciplineName)) {
+                            System.out.println("Creating new discipline: " + disciplineName);
+                            Disciplina novaDisciplina = new Disciplina();
+                            novaDisciplina.setIme(disciplineName.trim());
+                            novaDisciplina.setOphis("Description for " + disciplineName.trim()); // Default description
+                            disciplinaRepozitorijum.save(novaDisciplina);
+                            pretragaDisciplina.add(novaDisciplina);
+                        }
+                    }
+                    
                     for (Disciplina disciplina : pretragaDisciplina) {
                         System.out.println(disciplina.ime);
                     }

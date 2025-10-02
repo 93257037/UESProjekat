@@ -54,7 +54,7 @@ export class NoviCentarComponent {
       datumKreacije: null, // Unused in the form
       rating: null, // Unused in the form
       radnoVremeDTOList: [], // Unused in the form
-      discipline: this.centarForm.value.discipline.split(',').map((d: string) => d.trim()) // Convert to an array
+      discipline: this.centarForm.value.discipline.split(',').map((d: string) => d.trim()).filter((d: string) => d.length > 0) // Convert to an array and filter empty strings
     };
 
     const token = localStorage.getItem('token');
