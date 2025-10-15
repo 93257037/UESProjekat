@@ -20,6 +20,12 @@ export class CentarComponent implements OnInit {
   reviewForm: FormGroup;  // FormGroup for the review form
   reservationSuccessMessage: string = '';  // To hold success messages for reservation
   reviewSuccessMessage: string = '';  // To hold success messages for review
+  
+  // File management properties
+  centerFiles: any = { pdf: null, images: [] };
+  selectedPdf: File | null = null;
+  selectedImages: File[] = [];
+  isUploading = false;
 
   constructor(private route: ActivatedRoute, private http: HttpClient, private fb: FormBuilder, private router: Router) {
     // Initialize the reservation form
@@ -55,6 +61,7 @@ export class CentarComponent implements OnInit {
         .subscribe(
           (data) => {
             this.centarDetails = data;  // Store the data
+            this.loadCenterFiles(); // Load center files
           },
           (error) => {
             this.errorMessage = "Error fetching centar details or unauthorized access.";
@@ -150,5 +157,129 @@ export class CentarComponent implements OnInit {
     time.setHours(parseInt(hours, 10), parseInt(minutes, 10), 0, 0);  // Set hours, minutes, and seconds
 
     return time.toISOString().split('T')[1].split('.')[0];  // Return in HH:mm:ss format
+  }
+
+  // File management methods
+  loadCenterFiles() {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+
+    const headers = new HttpHeaders({
+      'Authorization': token
+    });
+
+    this.http.get(`http://localhost:8080/api/centri/files/${this.centarId}`, { headers })
+      .subscribe({
+        next: (files) => {
+          this.centerFiles = files;
+          console.log('Center files:', this.centerFiles);
+        },
+        error: (err) => {
+          console.error('Error loading files:', err);
+        }
+      });
+  }
+
+  onPdfSelected(event: any) {
+    const file = event.target.files[0];
+    this.selectedPdf = file;
+  }
+
+  onImagesSelected(event: any) {
+    const files = event.target.files;
+    this.selectedImages = Array.from(files);
+  }
+
+  uploadPdf() {
+    if (!this.selectedPdf) return;
+
+    this.isUploading = true;
+    const token = localStorage.getItem('token');
+    const formData = new FormData();
+    formData.append('file', this.selectedPdf);
+
+    const headers = new HttpHeaders({
+      'Authorization': token || ''
+    });
+
+    this.http.post(`http://localhost:8080/api/centri/upload/pdf/${this.centarId}`, formData, { headers })
+      .subscribe({
+        next: (response) => {
+          console.log('PDF uploaded:', response);
+          this.selectedPdf = null;
+          this.loadCenterFiles(); // Reload files
+          this.isUploading = false;
+        },
+        error: (err) => {
+          console.error('Error uploading PDF:', err);
+          this.isUploading = false;
+        }
+      });
+  }
+
+  uploadImages() {
+    if (this.selectedImages.length === 0) return;
+
+    this.isUploading = true;
+    const token = localStorage.getItem('token');
+
+    // Upload images one by one
+    let uploadCount = 0;
+    this.selectedImages.forEach((image, index) => {
+      const formData = new FormData();
+      formData.append('file', image);
+
+      const headers = new HttpHeaders({
+        'Authorization': token || ''
+      });
+
+      this.http.post(`http://localhost:8080/api/centri/upload/image/${this.centarId}`, formData, { headers })
+        .subscribe({
+          next: (response) => {
+            console.log(`Image ${index + 1} uploaded:`, response);
+            uploadCount++;
+            if (uploadCount === this.selectedImages.length) {
+              this.selectedImages = [];
+              this.loadCenterFiles(); // Reload files
+              this.isUploading = false;
+            }
+          },
+          error: (err) => {
+            console.error(`Error uploading image ${index + 1}:`, err);
+            uploadCount++;
+            if (uploadCount === this.selectedImages.length) {
+              this.isUploading = false;
+            }
+          }
+        });
+    });
+  }
+
+  downloadPdf() {
+    const token = localStorage.getItem('token');
+    const headers = new HttpHeaders({
+      'Authorization': token || ''
+    });
+
+    this.http.get(`http://localhost:8080/api/centri/download/pdf/${this.centarId}`, { 
+      headers, 
+      responseType: 'blob' 
+    }).subscribe({
+      next: (blob) => {
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `centar_${this.centarId}.pdf`;
+        link.click();
+        window.URL.revokeObjectURL(url);
+      },
+      error: (err) => {
+        console.error('Error downloading PDF:', err);
+      }
+    });
+  }
+
+  viewImage(imageUrl: string) {
+    window.open(imageUrl, '_blank');
   }
 }

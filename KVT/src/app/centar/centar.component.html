@@ -20,6 +20,77 @@
     </li>
   </ul>
 
+  <!-- File Management Section -->
+  <div *ngIf="centarDetails" class="file-management mt-4">
+    <h3>Fajlovi</h3>
+    
+    <!-- PDF Section -->
+    <div class="pdf-section mb-3">
+      <h5>PDF Dokument</h5>
+      <div *ngIf="centerFiles.pdf && centerFiles.pdf.exists" class="alert alert-info">
+        <p><strong>PDF dostupan:</strong> {{ centerFiles.pdf.fileName }}</p>
+        <button class="btn btn-success btn-sm" (click)="downloadPdf()">
+          Preuzmi PDF
+        </button>
+      </div>
+      <div *ngIf="!centerFiles.pdf || !centerFiles.pdf.exists" class="alert alert-warning">
+        <p>Nema dostupnog PDF dokumenta</p>
+      </div>
+    </div>
+
+    <!-- Images Section -->
+    <div class="images-section mb-3">
+      <h5>Slike</h5>
+      <div *ngIf="centerFiles.images && centerFiles.images.length > 0" class="image-gallery">
+        <div class="row">
+          <div class="col-md-4 mb-2" *ngFor="let image of centerFiles.images">
+            <div class="card">
+              <div class="card-body">
+                <p class="card-text">{{ image.fileName }}</p>
+                <button class="btn btn-info btn-sm" (click)="viewImage(image.url)">
+                  Pregled
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div *ngIf="!centerFiles.images || centerFiles.images.length === 0" class="alert alert-warning">
+        <p>Nema dostupnih slika</p>
+      </div>
+    </div>
+
+    <!-- File Upload Section (Admin only) -->
+    <div *ngIf="uloga === 'ADMIN'" class="file-upload-section">
+      <h5>Dodaj fajlove</h5>
+      
+      <!-- PDF Upload -->
+      <div class="mb-3">
+        <label for="pdfUpload">Dodaj PDF:</label>
+        <input type="file" id="pdfUpload" 
+               (change)="onPdfSelected($event)" 
+               accept=".pdf"
+               class="form-control" />
+        <button *ngIf="selectedPdf" class="btn btn-primary btn-sm mt-2" (click)="uploadPdf()" [disabled]="isUploading">
+          Upload PDF
+        </button>
+      </div>
+
+      <!-- Image Upload -->
+      <div class="mb-3">
+        <label for="imageUpload">Dodaj slike:</label>
+        <input type="file" id="imageUpload" 
+               (change)="onImagesSelected($event)" 
+               multiple
+               accept="image/*"
+               class="form-control" />
+        <button *ngIf="selectedImages.length > 0" class="btn btn-primary btn-sm mt-2" (click)="uploadImages()" [disabled]="isUploading">
+          Upload slike ({{ selectedImages.length }})
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Edit Button (only visible for ADMIN) -->
   <button *ngIf="uloga === 'ADMIN'" (click)="onEditClick()">Edit</button>
 

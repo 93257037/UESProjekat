@@ -1,0 +1,120 @@
+<div class="ues-header">
+  <div class="container">
+    <h2>UES Pretraga</h2>
+    
+    <!-- Search Tabs -->
+    <ul class="nav nav-tabs" id="searchTabs" role="tablist">
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" [class.active]="activeTab === 'name'" (click)="setActiveTab('name')" type="button" role="tab">
+          Pretraga po imenu
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" [class.active]="activeTab === 'description'" (click)="setActiveTab('description')" type="button" role="tab">
+          Pretraga po opisu
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" [class.active]="activeTab === 'pdf'" (click)="setActiveTab('pdf')" type="button" role="tab">
+          Pretraga po PDF sadržaju
+        </button>
+      </li>
+    </ul>
+
+    <!-- Search Content -->
+    <div class="tab-content" id="searchTabsContent">
+      
+      <!-- Name Search -->
+      <div class="tab-pane fade" [class.show]="activeTab === 'name'" [class.active]="activeTab === 'name'" id="name-search" role="tabpanel">
+        <div class="search-form">
+          <div class="input-group mb-3">
+            <input type="text" 
+                   class="form-control" 
+                   placeholder="Unesite naziv centra (podržava ćirilicu i latinicu)"
+                   [(ngModel)]="nameQuery"
+                   (keyup.enter)="searchByName()">
+            <button class="btn btn-primary" (click)="searchByName()" [disabled]="isSearching">
+              <span *ngIf="isSearching" class="spinner-border spinner-border-sm mr-2"></span>
+              Pretraži
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Description Search -->
+      <div class="tab-pane fade" [class.show]="activeTab === 'description'" [class.active]="activeTab === 'description'" id="description-search" role="tabpanel">
+        <div class="search-form">
+          <div class="input-group mb-3">
+            <input type="text" 
+                   class="form-control" 
+                   placeholder="Unesite opis centra (podržava ćirilicu i latinicu)"
+                   [(ngModel)]="descriptionQuery"
+                   (keyup.enter)="searchByDescription()">
+            <button class="btn btn-primary" (click)="searchByDescription()" [disabled]="isSearching">
+              <span *ngIf="isSearching" class="spinner-border spinner-border-sm mr-2"></span>
+              Pretraži
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- PDF Content Search -->
+      <div class="tab-pane fade" [class.show]="activeTab === 'pdf'" [class.active]="activeTab === 'pdf'" id="pdf-search" role="tabpanel">
+        <div class="search-form">
+          <div class="input-group mb-3">
+            <input type="text" 
+                   class="form-control" 
+                   placeholder="Pretraži sadržaj PDF dokumenata (podržava ćirilicu i latinicu)"
+                   [(ngModel)]="pdfQuery"
+                   (keyup.enter)="searchByPdf()">
+            <button class="btn btn-primary" (click)="searchByPdf()" [disabled]="isSearching">
+              <span *ngIf="isSearching" class="spinner-border spinner-border-sm mr-2"></span>
+              Pretraži
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Search Results -->
+    <div *ngIf="searchResults.length > 0" class="search-results mt-4">
+      <h4>Rezultati pretrage ({{ searchResults.length }}):</h4>
+      <div class="row">
+        <div class="col-md-6 col-lg-4 mb-3" *ngFor="let centar of searchResults">
+          <div class="card">
+            <div class="card-body">
+              <h5 class="card-title">{{ centar.ime }}</h5>
+              <p class="card-text">
+                <strong>Opis:</strong> {{ centar.ophis }}<br>
+                <strong>Grad:</strong> {{ centar.grad }}<br>
+                <strong>Adresa:</strong> {{ centar.adresa }}<br>
+                <strong>Ocena:</strong> {{ centar.rating || 'N/A' }}
+              </p>
+              <div class="d-flex justify-content-between">
+                <button class="btn btn-info btn-sm" (click)="viewCenter(centar.id)">
+                  Pregled
+                </button>
+                <button *ngIf="centar.hasPdf" class="btn btn-success btn-sm" (click)="downloadPdf(centar.id)">
+                  Preuzmi PDF
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- No Results -->
+    <div *ngIf="searchResults.length === 0 && hasSearched" class="no-results mt-4">
+      <div class="alert alert-info">
+        <h5>Nema rezultata</h5>
+        <p>Pokušajte sa drugim ključnim rečima ili proverite da li ste uneli ispravan upit.</p>
+      </div>
+    </div>
+
+    <!-- Error Message -->
+    <div *ngIf="errorMessage" class="alert alert-danger mt-4">
+      {{ errorMessage }}
+    </div>
+  </div>
+</div>

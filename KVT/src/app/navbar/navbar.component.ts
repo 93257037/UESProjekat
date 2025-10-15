@@ -13,9 +13,19 @@ export class NavbarComponent {
   constructor(private router: Router) {}
 
   logout(): void {
+    console.log('=== LOGOUT PROCESS ===');
+    console.log('Token before removal:', localStorage.getItem('token'));
+    console.log('Role before removal:', localStorage.getItem('uloga'));
+    
     localStorage.removeItem('token');
     localStorage.removeItem('uloga');
-    console.log('Token removed from localStorage');
+    
+    console.log('Token after removal:', localStorage.getItem('token'));
+    console.log('Role after removal:', localStorage.getItem('uloga'));
+    console.log('localStorage length after removal:', localStorage.length);
+    console.log('All localStorage keys:', Object.keys(localStorage));
+    console.log('=== LOGOUT COMPLETE ===');
+    
     this.router.navigate(['/login']);
   }
 }

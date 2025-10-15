@@ -54,9 +54,51 @@
           At least one discipline is required
         </div>
       </div>
-  
+
+      <!-- File Upload Section -->
+      <div class="form-group">
+        <h4>Upload Files</h4>
+        
+        <!-- Image Upload -->
+        <div class="mb-3">
+          <label for="images">Upload Images:</label>
+          <input type="file" id="images" 
+                 (change)="onImagesSelected($event)" 
+                 multiple 
+                 accept="image/*"
+                 class="form-control" />
+          <small class="form-text text-muted">
+            Select one or more image files (JPG, PNG, etc.)
+          </small>
+          <div *ngIf="selectedImages.length > 0" class="mt-2">
+            <p><strong>Selected Images:</strong></p>
+            <ul>
+              <li *ngFor="let image of selectedImages">{{ image.name }}</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- PDF Upload -->
+        <div class="mb-3">
+          <label for="pdf">Upload PDF Description:</label>
+          <input type="file" id="pdf" 
+                 (change)="onPdfSelected($event)" 
+                 accept=".pdf"
+                 class="form-control" />
+          <small class="form-text text-muted">
+            Upload a PDF document with detailed center description
+          </small>
+          <div *ngIf="selectedPdf" class="mt-2">
+            <p><strong>Selected PDF:</strong> {{ selectedPdf.name }}</p>
+          </div>
+        </div>
+      </div>
+
       <!-- Submit button -->
-      <button type="submit" class="btn btn-primary">Submit</button>
+      <button type="submit" class="btn btn-primary" [disabled]="isUploading">
+        <span *ngIf="isUploading" class="spinner-border spinner-border-sm mr-2"></span>
+        {{ isUploading ? 'Creating Center...' : 'Submit' }}
+      </button>
     </form>
   </div>
   

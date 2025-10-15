@@ -3,18 +3,18 @@ package com.example.sss.kontroleri;
 import com.example.sss.model.*;
 import com.example.sss.model.DTO.*;
 import com.example.sss.repozitorijumi.*;
-import com.example.sss.servisi.CentarServis;
-import com.example.sss.servisi.DostupnostServis;
-import com.example.sss.servisi.RadnoVremeServis;
-import com.example.sss.servisi.TokenUtils;
+import com.example.sss.servisi.*;
+import com.example.sss.model.CentarDocument;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.sql.Time;
 import java.time.*;
@@ -56,7 +56,20 @@ public class CentarKontroler {
     @Autowired
     OcenaRepozitorijum ocenaRepozitorijum;
 
-    TokenUtils tokenUtils = new TokenUtils();
+    @Autowired
+    ElasticsearchServis elasticsearchServis;
+
+    @Autowired
+    MinIOServis minIOServis;
+
+    @Autowired
+    PDFProcessingServis pdfProcessingServis;
+
+    @Autowired
+    TokenUtils tokenUtils;
+
+    @Autowired
+    SerbianTextProcessor serbianTextProcessor;
 
     @GetMapping("sve")
     public ResponseEntity<List<CentarDTO>> getAllCentri() {
@@ -399,20 +412,27 @@ public class CentarKontroler {
 
     @PostMapping("/novicentar")
     public ResponseEntity<CentarDTO> createCentar(@RequestBody @Validated CentarDTO2 centarDTO, @RequestHeader("authorization") String token) {
-
+        System.out.println("=== CREATE CENTAR REQUEST ===");
+        System.out.println("Token received: " + (token != null ? "Yes (length: " + token.length() + ")" : "No"));
+        
         String email = null;
         try {
             email = tokenUtils.getClaimsFromToken(token).getSubject();
+            System.out.println("Email extracted from token: " + email);
         }
-        catch (Exception ignored){
-
+        catch (Exception e){
+            System.out.println("Failed to extract email from token: " + e.getMessage());
         }
 
         if(email != null) {
             Korisnik korisnik = korisnikRepozitorijum.findByEmail(email);
+            System.out.println("User found: " + (korisnik != null ? "Yes" : "No"));
 
             if (korisnik != null && korisnik.isActive()) {
+                System.out.println("User is active: true");
+                System.out.println("User role: " + korisnik.getRole());
                 if (korisnik.getRole() == enumRole.ADMIN) {
+                    System.out.println("User is ADMIN - proceeding with centar creation");
                     centarRepozitorijum.insert(centarDTO.ime, centarDTO.ophis, LocalDateTime.now(), centarDTO.adresa, centarDTO.grad);
                     int sui = centarRepozitorijum.getLastInsertedId();
                     
@@ -442,9 +462,44 @@ public class CentarKontroler {
                         dostupnostRepozitorijum.insert(sui, i);
                     }
 
-                    return new ResponseEntity<>(null, HttpStatus.OK);
+                    // Index in Elasticsearch immediately (without PDF content initially)
+                    try {
+                        CentarDocument centarDocument = new CentarDocument();
+                        centarDocument.setId(sui);
+                        centarDocument.setName(centarDTO.ime);
+                        centarDocument.setDescription(centarDTO.ophis);
+                        centarDocument.setCity(centarDTO.grad);
+                        centarDocument.setAddress(centarDTO.adresa);
+                        centarDocument.setRating(0.0);
+                        centarDocument.setCreationDate(new Date());
+                        centarDocument.setDisciplines(centarDTO.discipline);
+                        
+                        elasticsearchServis.indexCentar(centarDocument);
+                        System.out.println("Centar indexed in Elasticsearch");
+                    } catch (Exception e) {
+                        System.out.println("Warning: Failed to index centar in Elasticsearch: " + e.getMessage());
+                    }
+                    
+                    // Return the created centar with ID
+                    CentarDTO responseDTO = new CentarDTO();
+                    responseDTO.id = sui;
+                    responseDTO.ime = centarDTO.ime;
+                    responseDTO.ophis = centarDTO.ophis;
+                    responseDTO.adresa = centarDTO.adresa;
+                    responseDTO.grad = centarDTO.grad;
+                    responseDTO.datumKreacije = new Date();
+                    responseDTO.rating = 0.0;
+                    
+                    System.out.println("Centar created successfully with ID: " + sui);
+                    return new ResponseEntity<>(responseDTO, HttpStatus.OK);
+                } else {
+                    System.out.println("FORBIDDEN: User is not ADMIN");
                 }
+            } else {
+                System.out.println("FORBIDDEN: User not found or not active");
             }
+        } else {
+            System.out.println("FORBIDDEN: Email is null (token invalid/expired)");
         }
 
         return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
@@ -756,6 +811,476 @@ public class CentarKontroler {
         }
 
         return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+    }
+
+    // UES ENDPOINTI
+    //pretrazivanje po imenu
+    //pretrazivanje po opisu
+    //pretrazivanje po sadrzaju PDF-a
+    //preuzimanje PDF-a
+
+    // Debug endpoint to test text processing
+    @GetMapping("/debug/process")
+    public ResponseEntity<Map<String, String>> debugTextProcessing(@RequestParam String text) {
+        Map<String, String> result = new HashMap<>();
+        result.put("original", text);
+        result.put("processedForSearch", serbianTextProcessor.processForSearch(text));
+        result.put("processedForIndexing", serbianTextProcessor.processForIndexing(text));
+        result.put("cyrillicToLatin", serbianTextProcessor.cyrillicToLatin(text));
+        result.put("removeAccents", serbianTextProcessor.removeAccents(text));
+        return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/search/name")
+    public ResponseEntity<List<CentarDTO>> searchByName(@RequestParam String query, @RequestHeader("authorization") String token) {
+        String email = null;
+        try {
+            email = tokenUtils.getClaimsFromToken(token).getSubject();
+        } catch (Exception ignored) {}
+
+        if (email == null) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        Korisnik korisnik = korisnikRepozitorijum.findByEmail(email);
+        if (korisnik == null || !korisnik.isActive()) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        try {
+            List<CentarDocument> searchResults = elasticsearchServis.searchByName(query);
+            List<CentarDTO> centarDTOS = new ArrayList<>();
+
+            for (CentarDocument doc : searchResults) {
+                CentarDTO centarDTO = new CentarDTO();
+                centarDTO.setId(doc.getId());
+                centarDTO.setIme(doc.getName());
+                centarDTO.setOphis(doc.getDescription());
+                centarDTO.setAdresa(doc.getAddress());
+                centarDTO.setGrad(doc.getCity());
+                centarDTO.setRating(doc.getRating());
+                centarDTO.setDatumKreacije(doc.getCreationDate());
+                centarDTOS.add(centarDTO);
+            }
+
+            return ResponseEntity.ok(centarDTOS);
+        } catch (Exception e) {
+            return new ResponseEntity<>(null, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @GetMapping("/search/description")
+    public ResponseEntity<List<CentarDTO>> searchByDescription(@RequestParam String query, @RequestHeader("authorization") String token) {
+        String email = null;
+        try {
+            email = tokenUtils.getClaimsFromToken(token).getSubject();
+        } catch (Exception ignored) {}
+
+        if (email == null) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        Korisnik korisnik = korisnikRepozitorijum.findByEmail(email);
+        if (korisnik == null || !korisnik.isActive()) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        try {
+            List<CentarDocument> searchResults = elasticsearchServis.searchByDescription(query);
+            List<CentarDTO> centarDTOS = new ArrayList<>();
+
+            for (CentarDocument doc : searchResults) {
+                CentarDTO centarDTO = new CentarDTO();
+                centarDTO.setId(doc.getId());
+                centarDTO.setIme(doc.getName());
+                centarDTO.setOphis(doc.getDescription());
+                centarDTO.setAdresa(doc.getAddress());
+                centarDTO.setGrad(doc.getCity());
+                centarDTO.setRating(doc.getRating());
+                centarDTO.setDatumKreacije(doc.getCreationDate());
+                centarDTOS.add(centarDTO);
+            }
+
+            return ResponseEntity.ok(centarDTOS);
+        } catch (Exception e) {
+            return new ResponseEntity<>(null, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @GetMapping("/search/pdf")
+    public ResponseEntity<List<CentarDTO>> searchByPdfContent(@RequestParam String query, @RequestHeader("authorization") String token) {
+        String email = null;
+        try {
+            email = tokenUtils.getClaimsFromToken(token).getSubject();
+        } catch (Exception ignored) {}
+
+        if (email == null) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        Korisnik korisnik = korisnikRepozitorijum.findByEmail(email);
+        if (korisnik == null || !korisnik.isActive()) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        try {
+            List<CentarDocument> searchResults = elasticsearchServis.searchByPdfContent(query);
+            List<CentarDTO> centarDTOS = new ArrayList<>();
+
+            for (CentarDocument doc : searchResults) {
+                CentarDTO centarDTO = new CentarDTO();
+                centarDTO.setId(doc.getId());
+                centarDTO.setIme(doc.getName());
+                centarDTO.setOphis(doc.getDescription());
+                centarDTO.setAdresa(doc.getAddress());
+                centarDTO.setGrad(doc.getCity());
+                centarDTO.setRating(doc.getRating());
+                centarDTO.setDatumKreacije(doc.getCreationDate());
+                centarDTOS.add(centarDTO);
+            }
+
+            return ResponseEntity.ok(centarDTOS);
+        } catch (Exception e) {
+            return new ResponseEntity<>(null, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @GetMapping("/download/pdf/{id}")
+    public ResponseEntity<byte[]> downloadPdf(@PathVariable Integer id, @RequestHeader("authorization") String token) {
+        String email = null;
+        try {
+            email = tokenUtils.getClaimsFromToken(token).getSubject();
+        } catch (Exception ignored) {}
+
+        if (email == null) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        Korisnik korisnik = korisnikRepozitorijum.findByEmail(email);
+        if (korisnik == null || !korisnik.isActive()) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        try {
+            Centar centar = centarRepozitorijum.findById(id);
+            if (centar == null || centar.getPdfFileName() == null) {
+                return new ResponseEntity<>(null, HttpStatus.NOT_FOUND);
+            }
+
+            // Download file from MinIO
+            InputStream fileStream = minIOServis.downloadFile(centar.getPdfFileName());
+            byte[] fileBytes = fileStream.readAllBytes();
+            fileStream.close();
+
+            return ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=\"centar_" + id + ".pdf\"")
+                .header("Content-Type", "application/pdf")
+                .body(fileBytes);
+        } catch (Exception e) {
+            System.err.println("Error downloading PDF: " + e.getMessage());
+            return new ResponseEntity<>(null, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // FILE UPLOAD ENDPOINTI
+    
+    /**
+     * Endpoint za uplodovanje slike za odredjeni centar. Vadi se korisnik iz tokena i prvjerava da li je aktivan i da li postoje. Ako je
+     * admin. Nakon toga se validira tip fajla da li je slika i da li je ispod 10MB velicine. Nakon toga se provjeri da li postoji centar u bazi.
+     * Ako postoji inicijalizuje se MinIO bucket i slika se uploaduje na localhost:9001. Naziv fajla se upisuje u entitet centra, ako postoje
+     * vec neke slike onda se doda u listu. Azuira se index u ES.
+     * 
+     * Cijeli tok 
+     * 
+     * 
+     */
+    @PostMapping("/upload/image/{id}")
+    public ResponseEntity<String> uploadImage(@PathVariable Integer id, 
+                                            @RequestParam("file") MultipartFile file,
+                                            @RequestHeader("authorization") String token) {
+        String email = null;
+        try {
+            email = tokenUtils.getClaimsFromToken(token).getSubject();
+        } catch (Exception ignored) {}
+
+        if (email == null) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        Korisnik korisnik = korisnikRepozitorijum.findByEmail(email);
+        if (korisnik == null || !korisnik.isActive()) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        if (korisnik.getRole() != enumRole.ADMIN) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        try {
+            if (!file.getContentType().startsWith("image/")) {
+                return new ResponseEntity<>("Only image files are allowed", HttpStatus.BAD_REQUEST);
+            }
+
+            if (file.getSize() > 10 * 1024 * 1024) {
+                return new ResponseEntity<>("File size too large. Maximum 10MB allowed.", HttpStatus.BAD_REQUEST);
+            }
+
+            Centar centar = centarRepozitorijum.findById(id);
+            if (centar == null) {
+                return new ResponseEntity<>(null, HttpStatus.NOT_FOUND);
+            }
+
+
+            minIOServis.initializeBucket();
+
+ 
+            String fileName = minIOServis.uploadImage(file, id);
+
+
+            String currentImages = centar.getImageFileNames();
+            if (currentImages == null || currentImages.isEmpty()) {
+                centar.setImageFileNames(fileName);
+            } else {
+                centar.setImageFileNames(currentImages + "," + fileName);
+            }
+            centarRepozitorijum.save(centar);
+
+            try {
+                CentarDocument centarDocument = new CentarDocument();
+                centarDocument.setId(centar.getId());
+                centarDocument.setName(centar.getIme());
+                centarDocument.setDescription(centar.getOphis());
+                centarDocument.setCity(centar.getGrad());
+                centarDocument.setAddress(centar.getAdresa());
+                centarDocument.setRating(centar.getRating());
+                centarDocument.setCreationDate(centar.getDatumKreacije());
+                
+                List<Dostupnost> dostupnosti = dostupnostRepozitorijum.nadjiDisciplineCentra(id);
+                List<String> disciplines = dostupnosti.stream()
+                    .map(d -> d.getDisciplina().getIme())
+                    .collect(Collectors.toList());
+                centarDocument.setDisciplines(disciplines);
+                
+                if (centar.getImageFileNames() != null && !centar.getImageFileNames().isEmpty()) {
+                    List<String> imageUrls = Arrays.asList(centar.getImageFileNames().split(","));
+                    centarDocument.setImageUrls(imageUrls);
+                }
+                
+                if (centar.getPdfFileName() != null) {
+                    centarDocument.setPdfUrl(centar.getPdfFileName());
+                    try {
+                        InputStream pdfStream = minIOServis.downloadFile(centar.getPdfFileName());
+                        String pdfContent = pdfProcessingServis.extractTextFromPdf(pdfStream);
+                        centarDocument.setPdfContent(pdfContent);
+                    } catch (Exception ignored) {}
+                }
+                
+                elasticsearchServis.indexCentar(centarDocument);
+            } catch (Exception e) {
+                System.out.println("Warning: Failed to update Elasticsearch: " + e.getMessage());
+            }
+
+            return ResponseEntity.ok("Image uploaded successfully: " + fileName);
+        } catch (Exception e) {
+            return new ResponseEntity<>("Error uploading image: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+ /**
+  * svi fajlovi vezani za jedan centar. Provjeri da li je korisnik akitvan, ne mnora biti admin. Ako centar postoji vraca mapu
+  * sa info o svim fajlovima vezanih za centar, ako postoji pdf vraca se ime fajla i url do fajla u minio , ako posotje slike
+  * vraca se lista sa imenima fajlova i njihovim url. I na kraju error handling ako nema fajlova ili greska. 
+  */
+    @PostMapping("/upload/pdf/{id}")
+    public ResponseEntity<String> uploadPdf(@PathVariable Integer id, 
+                                         @RequestParam("file") MultipartFile file,
+                                         @RequestHeader("authorization") String token) {
+        String email = null;
+        try {
+            email = tokenUtils.getClaimsFromToken(token).getSubject();
+        } catch (Exception ignored) {}
+
+        if (email == null) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        Korisnik korisnik = korisnikRepozitorijum.findByEmail(email);
+        if (korisnik == null || !korisnik.isActive()) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        if (korisnik.getRole() != enumRole.ADMIN) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        try {
+            if (!file.getContentType().equals("application/pdf")) {
+                return new ResponseEntity<>("Only PDF files are allowed", HttpStatus.BAD_REQUEST);
+            }
+
+            if (file.getSize() > 10 * 1024 * 1024) {
+                return new ResponseEntity<>("File size too large. Maximum 10MB allowed.", HttpStatus.BAD_REQUEST);
+            }
+
+            Centar centar = centarRepozitorijum.findById(id);
+            if (centar == null) {
+                return new ResponseEntity<>(null, HttpStatus.NOT_FOUND);
+            }
+
+            minIOServis.initializeBucket();
+
+            String fileName = minIOServis.uploadPdf(file, id);
+
+            String pdfContent = pdfProcessingServis.extractTextFromPdf(file);
+
+            centar.setPdfFileName(fileName);
+            centarRepozitorijum.save(centar);
+
+            CentarDocument centarDocument = new CentarDocument();
+            centarDocument.setId(centar.getId());
+            centarDocument.setName(centar.getIme());
+            centarDocument.setDescription(centar.getOphis());
+            centarDocument.setCity(centar.getGrad());
+            centarDocument.setAddress(centar.getAdresa());
+            centarDocument.setRating(centar.getRating());
+            centarDocument.setCreationDate(centar.getDatumKreacije());
+            centarDocument.setPdfContent(pdfContent);
+            centarDocument.setPdfUrl(fileName);
+            
+            List<Dostupnost> dostupnosti = dostupnostRepozitorijum.nadjiDisciplineCentra(id);
+            List<String> disciplines = dostupnosti.stream()
+                .map(d -> d.getDisciplina().getIme())
+                .collect(Collectors.toList());
+            centarDocument.setDisciplines(disciplines);
+            
+            if (centar.getImageFileNames() != null && !centar.getImageFileNames().isEmpty()) {
+                List<String> imageUrls = Arrays.asList(centar.getImageFileNames().split(","));
+                centarDocument.setImageUrls(imageUrls);
+            }
+
+            elasticsearchServis.indexCentar(centarDocument);
+
+            return ResponseEntity.ok("PDF uploaded and indexed successfully: " + fileName);
+        } catch (Exception e) {
+            return new ResponseEntity<>("Error uploading PDF: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @GetMapping("/files/{id}")
+    public ResponseEntity<Map<String, Object>> getCenterFiles(@PathVariable Integer id, 
+                                                            @RequestHeader("authorization") String token) {
+        String email = null;
+        try {
+            email = tokenUtils.getClaimsFromToken(token).getSubject();
+        } catch (Exception ignored) {}
+
+        if (email == null) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        Korisnik korisnik = korisnikRepozitorijum.findByEmail(email);
+        if (korisnik == null || !korisnik.isActive()) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        try {
+            Centar centar = centarRepozitorijum.findById(id);
+            if (centar == null) {
+                return new ResponseEntity<>(null, HttpStatus.NOT_FOUND);
+            }
+
+            Map<String, Object> files = new HashMap<>();
+            
+            if (centar.getPdfFileName() != null && !centar.getPdfFileName().isEmpty()) {
+                try {
+                    String pdfUrl = minIOServis.getFileUrl(centar.getPdfFileName());
+                    files.put("pdf", Map.of(
+                        "fileName", centar.getPdfFileName(),
+                        "url", pdfUrl,
+                        "exists", true
+                    ));
+                } catch (Exception e) {
+                    files.put("pdf", Map.of("exists", false, "error", e.getMessage()));
+                }
+            } else {
+                files.put("pdf", Map.of("exists", false));
+            }
+
+            if (centar.getImageFileNames() != null && !centar.getImageFileNames().isEmpty()) {
+                String[] imageFiles = centar.getImageFileNames().split(",");
+                List<Map<String, Object>> images = new ArrayList<>();
+                
+                for (String imageFile : imageFiles) {
+                    try {
+                        String imageUrl = minIOServis.getFileUrl(imageFile.trim());
+                        images.add(Map.of(
+                            "fileName", imageFile.trim(),
+                            "url", imageUrl,
+                            "exists", true
+                        ));
+                    } catch (Exception e) {
+                        images.add(Map.of(
+                            "fileName", imageFile.trim(),
+                            "exists", false,
+                            "error", e.getMessage()
+                        ));
+                    }
+                }
+                files.put("images", images);
+            } else {
+                files.put("images", new ArrayList<>());
+            }
+
+            return ResponseEntity.ok(files);
+        } catch (Exception e) {
+            return new ResponseEntity<>(null, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+/** Nije testirano*/
+    @DeleteMapping("/files/{id}/{fileName}")
+    public ResponseEntity<String> deleteFile(@PathVariable Integer id, 
+                                          @PathVariable String fileName,
+                                          @RequestHeader("authorization") String token) {
+        String email = null;
+        try {
+            email = tokenUtils.getClaimsFromToken(token).getSubject();
+        } catch (Exception ignored) {}
+
+        if (email == null) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        Korisnik korisnik = korisnikRepozitorijum.findByEmail(email);
+        if (korisnik == null || !korisnik.isActive()) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        if (korisnik.getRole() != enumRole.ADMIN) {
+            return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
+        }
+
+        try {
+            Centar centar = centarRepozitorijum.findById(id);
+            if (centar == null) {
+                return new ResponseEntity<>(null, HttpStatus.NOT_FOUND);
+            }
+
+            minIOServis.deleteFile(fileName);
+
+            if (fileName.equals(centar.getPdfFileName())) {
+                centar.setPdfFileName(null);
+                centarRepozitorijum.save(centar);
+                
+                elasticsearchServis.deleteCentar(id);
+            } else if (centar.getImageFileNames() != null && centar.getImageFileNames().contains(fileName)) {
+                String updatedImages = centar.getImageFileNames().replace(fileName, "").replace(",,", ",").replaceAll("^,|,$", "");
+                centar.setImageFileNames(updatedImages.isEmpty() ? null : updatedImages);
+                centarRepozitorijum.save(centar);
+            }
+
+            return ResponseEntity.ok("File deleted successfully");
+        } catch (Exception e) {
+            return new ResponseEntity<>("Error deleting file: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
     }
 
 }

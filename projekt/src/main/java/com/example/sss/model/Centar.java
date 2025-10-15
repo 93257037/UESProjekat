@@ -40,4 +40,10 @@ public class Centar {
 
     @Column(nullable = false)
     private boolean active;
+
+    @Column
+    private String pdfFileName; 
+
+    @Column
+    private String imageFileNames; 
 }

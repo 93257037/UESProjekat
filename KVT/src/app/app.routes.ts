@@ -8,6 +8,7 @@ import { NoviCentarComponent } from './novi-centar/novi-centar.component';
 import { EditCentarComponent } from './edit-centar/edit-centar.component';
 import { UserProfileComponent } from './user-profile/user-profile.component';
 import { EditProfileComponent } from './edit-profile/edit-profile.component';
+import { UesHeaderComponent } from './ues-header/ues-header.component';
 
 export const routes: Routes = [
   { path: 'login', component: LoginComponent },
@@ -19,5 +20,6 @@ export const routes: Routes = [
   { path: 'novicentar', component: NoviCentarComponent },
   { path: 'edit-centar/:id', component: EditCentarComponent },
   { path: 'profile', component: UserProfileComponent },
-  { path: 'edit-profile', component: EditProfileComponent }, 
+  { path: 'edit-profile', component: EditProfileComponent },
+  { path: 'ues-search', component: UesHeaderComponent },
 ];
